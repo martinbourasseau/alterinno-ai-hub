@@ -6,150 +6,16 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentFigure } from "@/components/agents/AgentFigure";
 import { AGENTS, agentById, type AgentId } from "@/lib/data";
 import { useHub } from "@/lib/store";
-import { DESKS, NODES, SCENE_H, SCENE_W, type Pt } from "./sceneMap";
+import { NODES, type Pt } from "./sceneMap";
+import { AGENT_ZONE_OF, IsoBase, PROPS, ROOMS, deskRect } from "./IsoDecor";
+import { ISO, P, depth } from "./iso";
 import type { ActorState, Transfer } from "./useDirector";
 
-const FIG = 44; // largeur du personnage (px, échelle scène)
+const FIG = 40; // largeur du personnage (px, échelle scène)
 const FIG_H = (FIG * 64) / 48;
 
-/* ------------------------------------------------------------------ Décor */
-
-function Floor({ zone }: { zone?: string }) {
-  const zoneStroke = (z: string) => (zone === z ? "#40BFC0" : "#ECEDEC");
-  return (
-    <svg className="absolute inset-0" width={SCENE_W} height={SCENE_H} viewBox={`0 0 ${SCENE_W} ${SCENE_H}`} aria-hidden>
-      <defs>
-        <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
-          <circle cx="1.5" cy="1.5" r="1.1" fill="#E6E8E6" />
-        </pattern>
-      </defs>
-      <rect width={SCENE_W} height={SCENE_H} fill="#FAFAF9" />
-      <rect width={SCENE_W} height={SCENE_H} fill="url(#dots)" />
-
-      {/* couloirs */}
-      <g stroke="#DDE0DD" strokeWidth="1.4" strokeDasharray="2 7" strokeLinecap="round" fill="none">
-        <path d="M120 288 H1080" />
-        <path d="M205 250 V316 M600 250 V316 M995 250 V316" />
-      </g>
-
-      {/* zones hautes */}
-      {[
-        { x: 40, label: "Archives & documents", z: "archives", dot: "#40BFC0" },
-        { x: 435, label: "Salle de réunion", z: "meeting", dot: "#C5234E" },
-        { x: 830, label: "Tableau de pilotage", z: "board", dot: "#FFD333" },
-      ].map((b) => (
-        <g key={b.z}>
-          <rect x={b.x} y={30} width={330} height={222} rx={18} fill="#fff" stroke={zoneStroke(b.z)} strokeWidth={zone === b.z ? 1.6 : 1.2} style={{ transition: "stroke 0.6s" }} />
-          <circle cx={b.x + 20} cy={52} r={3} fill={b.dot} />
-          <text x={b.x + 30} y={55.5} fontFamily="Archivo" fontSize="10.5" fontWeight="600" letterSpacing="1.2" fill="#73777C">
-            {b.label.toUpperCase()}
-          </text>
-        </g>
-      ))}
-
-      {/* étagères */}
-      {[70, 160, 250].map((x, i) => (
-        <g key={x}>
-          <rect x={x} y={70} width={80} height={62} rx={5} fill="#F4F5F4" stroke="#E6E8E6" />
-          <line x1={x} x2={x + 80} y1={101} y2={101} stroke="#E6E8E6" />
-          {Array.from({ length: 7 }).map((_, j) => (
-            <rect key={j} x={x + 6 + j * 10} y={j % 3 === 0 ? 76 : 79} width={7} height={j % 3 === 0 ? 22 : 19} rx={1.5} fill={["#40BFC0", "#E8E9E8", "#FFD333", "#D9DCDA", "#C5234E", "#E8E9E8", "#BFE7E7"][(j + i * 2) % 7]} opacity={0.85} />
-          ))}
-          {Array.from({ length: 5 }).map((_, j) => (
-            <rect key={j} x={x + 8 + j * 13} y={107} width={10} height={20} rx={1.5} fill={["#E8E9E8", "#BFE7E7", "#D9DCDA", "#FFE58A", "#E8E9E8"][(j + i) % 5]} />
-          ))}
-        </g>
-      ))}
-
-      {/* tapis de réunion */}
-      <rect x={478} y={82} width={244} height={150} rx={22} fill="#F7F7F6" />
-
-      {/* tableau de pilotage */}
-      <g>
-        <rect x={872} y={66} width={246} height={74} rx={7} fill="#fff" stroke="#E3E5E3" />
-        {[0, 1, 2].map((c) => (
-          <g key={c}>
-            <rect x={882 + c * 52} y={76} width={46} height={5} rx={2} fill={["#40BFC0", "#FFD333", "#C5234E"][c]} opacity={0.8} />
-            {[0, 1, 2].slice(0, 3 - c).map((r) => (
-              <rect key={r} x={882 + c * 52} y={86 + r * 15} width={46} height={11} rx={3} fill="#F4F5F4" />
-            ))}
-          </g>
-        ))}
-        <rect x={1040} y={76} width={68} height={54} rx={4} fill="#FAFAF9" />
-        <path d="M1046 120 L1058 110 L1068 114 L1082 98 L1100 92" stroke="#40BFC0" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        <rect x={990} y={140} width={10} height={14} fill="#E3E5E3" />
-      </g>
-
-      {/* pôles */}
-      {[
-        { x: 40, label: "Pôle Connaissance" },
-        { x: 435, label: "Pôle Diagnostic & Formation" },
-        { x: 830, label: "Pôle Pilotage" },
-      ].map((p) => (
-        <g key={p.x}>
-          <rect x={p.x} y={316} width={330} height={274} rx={18} fill="#fff" stroke="#ECEDEC" strokeWidth={1.2} />
-          <text x={p.x + 20} y={341} fontFamily="Archivo" fontSize="10.5" fontWeight="600" letterSpacing="1.2" fill="#73777C">
-            {p.label.toUpperCase()}
-          </text>
-          <rect x={p.x + 125} y={556} width={80} height={22} rx={11} fill="#F7F7F6" />
-        </g>
-      ))}
-
-      {/* plantes */}
-      {[
-        { x: 352, y: 576 },
-        { x: 452, y: 576 },
-        { x: 1142, y: 576 },
-        { x: 352, y: 228 },
-        { x: 1142, y: 228 },
-      ].map((p, i) => (
-        <g key={i}>
-          <circle cx={p.x} cy={p.y - 10} r={9} fill="#BFE7E7" />
-          <circle cx={p.x - 6} cy={p.y - 4} r={6.5} fill="#8FD6D6" />
-          <circle cx={p.x + 6} cy={p.y - 5} r={6} fill="#A9DFDF" />
-          <rect x={p.x - 6} y={p.y} width={12} height={10} rx={2.5} fill="#E8E9E8" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-function Desk({ id, x, y, active }: { id: AgentId; x: number; y: number; active: boolean }) {
-  const a = agentById(id);
-  const reduce = useReducedMotion();
-  return (
-    <svg className="pointer-events-none absolute" style={{ left: x - 66, top: y - 34, zIndex: y + 26 }} width={132} height={62} viewBox="0 0 132 62" aria-hidden>
-      <rect x="2" y="18" width="128" height="27" rx="7" fill="#fff" stroke="#E3E5E3" />
-      <rect x="6" y="45" width="120" height="14" rx="3.5" fill="#F1F2F1" stroke="#E6E8E6" strokeWidth="0.8" />
-      <text x="66" y="55" textAnchor="middle" fontFamily="Archivo" fontSize="7" fontWeight="600" letterSpacing="1.4" fill="#9A9EA2">
-        {a.name}
-      </text>
-      {/* écran (dos) */}
-      <rect x="78" y="1" width="32" height="20" rx="3" fill="#2B2D31" />
-      <rect x="90" y="21" width="8" height="4" fill="#3A3C41" />
-      <motion.circle cx="94" cy="11" r="1.8" fill={a.accent} animate={active && !reduce ? { opacity: [1, 0.25, 1] } : { opacity: 0.35 }} transition={{ duration: 1.2, repeat: active ? Infinity : 0 }} />
-      {/* objets */}
-      <rect x="12" y="24" width="16" height="12" rx="1.5" fill="#FAFAF9" stroke="#E3E5E3" transform="rotate(-6 20 30)" />
-      <rect x="16" y="23" width="16" height="12" rx="1.5" fill="#fff" stroke="#E3E5E3" />
-      <path d="M19 27h9M19 30h7" stroke={a.accent} strokeWidth="1" strokeLinecap="round" opacity="0.8" />
-      <rect x="114" y="25" width="8" height="10" rx="2" fill="#E8E9E8" />
-      <path d="M122 28 q3 0 3 3 q0 3 -3 3" stroke="#E8E9E8" strokeWidth="1.5" fill="none" />
-    </svg>
-  );
-}
-
-function MeetingTable() {
-  return (
-    <svg className="pointer-events-none absolute" style={{ left: 494, top: 114, zIndex: 172 }} width={212} height={62} viewBox="0 0 212 62" aria-hidden>
-      <rect x="2" y="4" width="208" height="48" rx="22" fill="#fff" stroke="#E3E5E3" />
-      <rect x="10" y="52" width="192" height="7" rx="3" fill="#F1F2F1" />
-      <circle cx="106" cy="28" r="8" fill="#F4F5F4" stroke="#E3E5E3" />
-      <circle cx="106" cy="28" r="2.5" fill="#40BFC0" />
-      <rect x="40" y="18" width="18" height="13" rx="1.5" fill="#FAFAF9" stroke="#E3E5E3" />
-      <rect x="150" y="22" width="18" height="13" rx="1.5" fill="#FAFAF9" stroke="#E3E5E3" />
-    </svg>
-  );
-}
+/** Ordre d'empilement commun au mobilier et aux personnages (profondeur de la vue 3D). */
+const zOf = (d: number) => Math.round(d * 2) + 10;
 
 /* ------------------------------------------------------------------ Bulles d'état */
 
@@ -202,19 +68,22 @@ const Actor = memo(function Actor({
   const last = actor.path[actor.path.length - 1];
   const x = useMotionValue(last.x);
   const y = useMotionValue(last.y);
-  const z = useTransform(y, (v) => Math.round(v));
+  // plan → écran (vue 3D en coupe)
+  const sx = useTransform([x, y], ([a, b]: number[]) => P(a, b)[0]);
+  const sy = useTransform([x, y], ([a, b]: number[]) => P(a, b)[1]);
+  const z = useTransform([x, y], ([a, b]: number[]) => zOf(depth(a, b)));
   const [facing, setFacing] = useState<1 | -1>(1);
   const [hover, setHover] = useState(false);
   const arriveRef = useRef(onArrive);
   arriveRef.current = onArrive;
 
   useEffect(() => {
-    let prev = x.get();
-    return x.on("change", (v) => {
+    let prev = sx.get();
+    return sx.on("change", (v) => {
       if (Math.abs(v - prev) > 0.4) setFacing(v < prev ? -1 : 1);
       prev = v;
     });
-  }, [x]);
+  }, [sx]);
 
   useEffect(() => {
     if (actor.moveKey === 0 || actor.path.length < 2) return;
@@ -248,7 +117,7 @@ const Actor = memo(function Actor({
   const showRing = highlight || demo;
 
   return (
-    <motion.div className="absolute left-0 top-0" style={{ x, y, zIndex: z }}>
+    <motion.div className="absolute left-0 top-0" style={{ x: sx, y: sy, zIndex: z }}>
       <div className="absolute" style={{ left: -FIG / 2, top: -FIG_H + 2, width: FIG, height: FIG_H }}>
         {showRing && (
           <motion.div
@@ -287,12 +156,12 @@ const Actor = memo(function Actor({
           )}
         </AnimatePresence>
       </div>
-      <div
+      {(actor.state === "walking" || !actor.node.startsWith("S_")) && <div
         className="pointer-events-none absolute left-1/2 top-[6px] -translate-x-1/2 whitespace-nowrap rounded-full border bg-white/95 px-[6px] py-[1px] font-display text-[9px] font-semibold tracking-[0.08em] text-ink shadow-card"
         style={{ borderColor: highlight ? a.accent : "#E8E9E8" }}
       >
         {a.name}
-      </div>
+      </div>}
     </motion.div>
   );
 });
@@ -302,16 +171,20 @@ const Actor = memo(function Actor({
 function Packet({ t }: { t: Transfer }) {
   const Icon = t.kind === "doc" ? FileText : t.kind === "chart" ? BarChart3 : ListChecks;
   const reduce = useReducedMotion();
-  const fy = t.from.y - FIG_H - 16;
-  const ty = t.to.y - FIG_H - 16;
+  const [fx0, fy0] = P(t.from.x, t.from.y);
+  const [tx0, ty0] = P(t.to.x, t.to.y);
+  const fy = fy0 - FIG_H - 16;
+  const ty = ty0 - FIG_H - 16;
   const midY = Math.min(fy, ty) - 34;
+  const from = { x: fx0 };
+  const to = { x: tx0 };
   return (
     <motion.div
       key={t.key}
       className="pointer-events-none absolute left-0 top-0 grid h-[24px] w-[24px] place-items-center rounded-[7px] border border-line bg-white text-teal-ink shadow-float"
       style={{ zIndex: 2000, marginLeft: -12, marginTop: -12 }}
-      initial={{ x: t.from.x, y: fy, opacity: 0, scale: 0.6 }}
-      animate={reduce ? { x: t.to.x, y: ty, opacity: [0, 1, 0], scale: 1 } : { x: [t.from.x, (t.from.x + t.to.x) / 2, t.to.x], y: [fy, midY, ty], opacity: [0, 1, 1, 0], scale: [0.6, 1, 1, 0.7] }}
+      initial={{ x: from.x, y: fy, opacity: 0, scale: 0.6 }}
+      animate={reduce ? { x: to.x, y: ty, opacity: [0, 1, 0], scale: 1 } : { x: [from.x, (from.x + to.x) / 2, to.x], y: [fy, midY, ty], opacity: [0, 1, 1, 0], scale: [0.6, 1, 1, 0.7] }}
       transition={{ duration: reduce ? 1.2 : 1.6, ease: "easeInOut", times: reduce ? undefined : [0, 0.5, 1] }}
     >
       <Icon size={13} strokeWidth={2.2} />
@@ -337,11 +210,12 @@ export function AgentScene({
   const wrap = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const { openAgent, demoAgent } = useHub();
+  const reduce = useReducedMotion();
 
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setScale(Math.min(1.25, e.contentRect.width / SCENE_W)));
+    const ro = new ResizeObserver(([e]) => setScale(Math.min(1.2, e.contentRect.width / ISO.width)));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -349,50 +223,109 @@ export function AgentScene({
   const walking = AGENTS.filter((a) => actors[a.id].state === "walking");
 
   return (
-    <div ref={wrap} className="relative w-full overflow-hidden rounded-[12px]" style={{ height: SCENE_H * scale }}>
-      <div className="absolute left-0 top-0 origin-top-left" style={{ width: SCENE_W, height: SCENE_H, transform: `scale(${scale})` }}>
-        <Floor zone={zone} />
+    <div ref={wrap} className="iso-scene relative w-full overflow-hidden rounded-[12px]" style={{ height: ISO.height * scale }}>
+      <div className="absolute left-0 top-0 origin-top-left" style={{ width: ISO.width, height: ISO.height, transform: `scale(${scale})` }}>
+        {/* Dalle, sols, murs du fond */}
+        <svg className="absolute inset-0" width={ISO.width} height={ISO.height} viewBox={`0 0 ${ISO.width} ${ISO.height}`} style={{ overflow: "visible", zIndex: 0 }} aria-hidden>
+          <IsoBase zone={zone} />
+        </svg>
 
+        {/* Trajectoires au sol */}
         {showRoutes && (
-          <svg className="pointer-events-none absolute inset-0" width={SCENE_W} height={SCENE_H} style={{ zIndex: 1 }} aria-hidden>
+          <svg className="pointer-events-none absolute inset-0" width={ISO.width} height={ISO.height} style={{ zIndex: 1 }} aria-hidden>
             {walking.map((a) => {
-              const pts = actors[a.id].path;
+              const pts = actors[a.id].path.map((pt: Pt) => P(pt.x, pt.y));
+              const end = pts[pts.length - 1];
+              const c = a.id === "strategy" ? "#73777C" : a.accent;
               return (
-                <motion.polyline
-                  key={`${a.id}-${actors[a.id].moveKey}`}
-                  points={pts.map((p: Pt) => `${p.x},${p.y}`).join(" ")}
-                  fill="none"
-                  stroke={a.id === "strategy" ? "#9A9EA2" : a.accent}
-                  strokeOpacity={0.3}
-                  strokeWidth={1.6}
-                  strokeDasharray="1 6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  initial={{ pathLength: 0 }}
-                  animate={{ pathLength: 1 }}
-                  transition={{ duration: 0.6 }}
-                />
+                <g key={`${a.id}-${actors[a.id].moveKey}`}>
+                  <motion.polyline
+                    points={pts.map(([px, py]) => `${px},${py}`).join(" ")}
+                    fill="none"
+                    stroke={c}
+                    strokeOpacity={0.55}
+                    strokeWidth={1.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    initial={{ pathLength: 0 }}
+                    animate={{ pathLength: 1 }}
+                    transition={{ duration: 0.6 }}
+                  />
+                  <circle cx={end[0]} cy={end[1]} r={3.5} fill="#fff" stroke={c} strokeWidth={1.5} />
+                </g>
               );
-            })}
-            {walking.map((a) => {
-              const end = actors[a.id].path[actors[a.id].path.length - 1];
-              return <circle key={`end-${a.id}`} cx={end.x} cy={end.y} r={3.5} fill="#fff" stroke={a.accent} strokeWidth={1.5} />;
             })}
           </svg>
         )}
 
-        <MeetingTable />
-        {DESKS.map((d) => (
-          <Desk key={d.id} {...d} active={actors[d.id].node === `S_${d.id}` && actors[d.id].state === "working"} />
+        {/* Mobilier, cloisons : chaque élément porte sa profondeur */}
+        {PROPS.map((pr) => (
+          <svg key={pr.key} className="pointer-events-none absolute left-0 top-0" width={1} height={1} style={{ overflow: "visible", zIndex: zOf(pr.d) }} aria-hidden>
+            {pr.el}
+          </svg>
         ))}
+
+        {/* Voyant d'activité des postes */}
+        {AGENTS.map((a) => {
+          const r = deskRect(a.id);
+          const on = actors[a.id].node === `S_${a.id}` && actors[a.id].state === "working";
+          const [lx, ly] = P(r.x + r.w / 2 + 14, r.y + 5, 37);
+          return (
+            <motion.span
+              key={`led-${a.id}`}
+              className="pointer-events-none absolute block h-[4px] w-[4px] rounded-full"
+              style={{ left: lx - 2, top: ly - 2, zIndex: zOf(depth(r.x + r.w / 2, r.y + r.d / 2)) + 1, backgroundColor: a.id === "strategy" ? "#FFD333" : a.accent }}
+              animate={on && !reduce ? { opacity: [1, 0.25, 1] } : { opacity: 0.35 }}
+              transition={{ duration: 1.2, repeat: on ? Infinity : 0 }}
+            />
+          );
+        })}
 
         {AGENTS.map((a) => (
           <Actor key={a.id} id={a.id} actor={actors[a.id]} onArrive={onArrive} highlight={openAgent === a.id} demo={demoAgent === a.id} />
         ))}
 
+        <RoomLabels actors={actors} zone={zone} />
+
         <AnimatePresence>{transfer && <Packet key={transfer.key} t={transfer} />}</AnimatePresence>
       </div>
     </div>
+  );
+}
+
+/** Étiquettes de pièces reliées au sol, avec les agents présents (comme la maquette de référence). */
+function RoomLabels({ actors, zone }: { actors: Record<AgentId, ActorState>; zone?: string }) {
+  return (
+    <svg className="pointer-events-none absolute inset-0" width={ISO.width} height={ISO.height} style={{ overflow: "visible", zIndex: 4000 }} aria-hidden>
+      {ROOMS.map((room) => {
+        const [ax, ay] = room.anchor;
+        const [fx, fy] = P(ax, ay, 0);
+        const [tx, ty] = P(ax, ay, 64);
+        const present = AGENTS.filter((a) => AGENT_ZONE_OF(actors[a.id].node) === room.id && actors[a.id].state !== "walking");
+        const title = room.label.toUpperCase();
+        const sub = present.length ? present.map((a) => a.name).join(" · ") : "Libre";
+        const w = Math.max(title.length * 6.6, sub.length * 6.4 + 18) + 26;
+        const h = 38;
+        const active = zone === room.id;
+        return (
+          <g key={room.id}>
+            <line x1={fx} y1={fy} x2={tx} y2={ty} stroke="#202124" strokeOpacity={0.35} strokeWidth={0.9} />
+            <circle cx={fx} cy={fy} r={2.6} fill="#FFFFFF" stroke="#202124" strokeOpacity={0.5} strokeWidth={0.9} />
+            <g transform={`translate(${tx - 14} ${ty - h})`}>
+              <rect width={w} height={h} rx={9} fill={active ? "#202124" : "#FFFFFF"} fillOpacity={active ? 0.95 : 0.94} stroke={active ? "#202124" : "#E8E9E8"} />
+              <circle cx={13} cy={14} r={3.2} fill={room.dot} />
+              <text x={22} y={17.5} fontSize={10} fontWeight={600} letterSpacing={1.1} fontFamily="Archivo" fill={active ? "#FFFFFF" : "#202124"}>{title}</text>
+              {present.length > 0 ? (
+                present.slice(0, 3).map((a, i) => <rect key={a.id} x={10 + i * 5} y={24} width={7} height={7} rx={2} fill={a.id === "strategy" ? "#202124" : a.accent} stroke="#fff" strokeWidth={0.8} />)
+              ) : (
+                <circle cx={13.5} cy={27.5} r={3} fill="none" stroke="#A9ADB1" strokeWidth={1} />
+              )}
+              <text x={present.length > 1 ? 14 + present.slice(0, 3).length * 5 + 6 : 22} y={31} fontSize={9.5} fontWeight={500} fontFamily="Manrope" fill={active ? "#D9DCDA" : "#73777C"}>{sub}</text>
+            </g>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 

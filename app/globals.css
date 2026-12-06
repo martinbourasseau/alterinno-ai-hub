@@ -50,3 +50,10 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Fond de la maquette 3D de l'espace des agents */
+.iso-scene {
+  background:
+    radial-gradient(ellipse 70% 65% at 50% 48%, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #f4f5f4 0%, #eeefee 100%);
+}
